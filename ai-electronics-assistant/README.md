@@ -1,40 +1,96 @@
 # AI Electronics Assistant
 
-Chatbot web untuk memahami datasheet regulator tegangan (LM7805, LM7812, LM317, LM1117-3.3/-5.0, LM2596-5.0) berdasarkan enam dokumen TI di `data/documents/`. Mengikuti `rancangan-sistem.md`: **angka hanya dari `data/parameter.csv`** (atau dihitung program); retrieval hanya untuk kutipan dan penjelasan.
+Aplikasi web untuk membantu pengguna mencari dan memahami datasheet komponen elektronika, khususnya regulator tegangan. Sistem menggabungkan pencarian dokumen, ekstraksi PDF, parameter terstruktur, kalkulasi deterministik, dan penjelasan teknis berbasis sumber.
 
-## Menjalankan
-```bash
-python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\activate
-pip install -r requirements.txt
-python backend/app.py                                   # buka http://127.0.0.1:5000
-python tests/run_testset.py                             # cek status 10 pertanyaan data/set-uji.csv
+> Dokumentasi ini merangkum implementasi awal yang tercatat di repository serta laporan pengembangan lanjutan yang diberikan selama pengerjaan. Status fitur lanjutan perlu dicocokkan dengan source code pada branch ini sebelum dijadikan klaim rilis.
+
+## Prinsip desain
+
+**Deterministic grounding:** nilai numerik spesifikasi harus berasal dari tabel parameter terstruktur yang memiliki referensi datasheet atau dari kalkulasi program yang eksplisit. Retrieval dokumen digunakan untuk menemukan kutipan dan mendukung penjelasan. Model bahasa tidak boleh mengarang nilai spesifikasi. Jika dokumen/bukti tidak tersedia, aplikasi harus menyatakannya.
+
+## Fitur yang tercatat
+
+- Chat teknis untuk komponen yang didukung.
+- Pencarian parameter minimum, tipikal, maksimum, kondisi uji, dan sumber.
+- Kalkulasi disipasi daya regulator linear: `PD = (Vin - Vout) × Iout`.
+- Estimasi temperatur junction: `TJ = TA + RθJA × PD`.
+- Pemeriksaan headroom/dropout.
+- Pencarian dokumen berbasis BM25, normalisasi istilah, dan ekspansi sinonim.
+- Pemrosesan PDF, pemetaan halaman, section-aware chunking, dan conditional OCR pada pengembangan lanjutan.
+- Upload dokumen PDF/CSV/TXT dengan pembatasan ukuran dan validasi tipe berkas.
+
+Fitur OCR lanjutan dan pengembangan fase 2.x dicatat dalam [PROGRESS.md](PROGRESS.md). Pastikan source code pada branch ini sudah memuat implementasi tersebut sebelum menganggapnya tersedia pada checkout ini.
+
+## Teknologi
+
+- Python dan Flask (backend/API).
+- HTML, CSS, JavaScript vanilla (frontend).
+- BM25 dan normalisasi teks (retrieval).
+- pypdfium2 (ekstraksi PDF).
+- pytest dan skrip testset (pengujian).
+- python-dotenv untuk konfigurasi lokal.
+
+## Struktur project
+
+```text
+ai-electronics-assistant/
+├── backend/
+├── frontend/
+├── services/
+├── data/
+│   ├── documents/
+│   ├── uploads/
+│   ├── docs_meta.json
+│   ├── parameter.csv
+│   └── set-uji.csv
+├── tests/
+├── docs/
+├── .env.example
+├── .gitignore
+├── requirements.txt
+└── README.md
 ```
-Saat pertama dijalankan, backend mengekstrak teks PDF di thread latar (beberapa detik) dan menyimpan cache `data/index_cache.json`. Status di sidebar menunjukkan kemajuannya.
 
-## Konfigurasi (opsional, untuk model bahasa)
-Salin `.env.example` ke `.env`, isi `ANTHROPIC_API_KEY` (dan `ANTHROPIC_MODEL`). Kunci hanya dibaca backend. Tanpa kunci, aplikasi berjalan di **mode demo** dan diberi label jelas di UI.
+## Menjalankan aplikasi (Windows PowerShell)
 
-## Struktur
-```
-frontend/   index.html, style.css, script.js
-backend/    app.py  (REST: /api/chat, /api/documents, /api/parameters, /api/compare, /api/status)
-services/   parameters.py (tabel parameter), retrieval.py (ekstraksi PDF/CSV/TXT + BM25), chat.py (intent, perhitungan, LLM opsional)
-data/       parameter.csv, set-uji.csv, docs_meta.json, documents/ (PDF), uploads/
-tests/      run_testset.py
+```powershell
+py -3 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+python backend\app.py
 ```
 
-## Sudah berfungsi (diuji)
-- Chat, 4 kartu saran, riwayat (simpan, buka, ganti judul, hapus dengan konfirmasi) di localStorage, salin jawaban, tampil/sembunyi sumber, coba lagi, validasi input kosong, drawer mobile, `prefers-reduced-motion`.
-- Pencarian parameter dari tabel (tanpa model): min/tip./maks terpisah, kondisi uji, halaman PDF; status `DILUAR_CAKUPAN`, `TIDAK_DITEMUKAN`, `PERLU_KLARIFIKASI`.
-- Perhitungan `PD=(Vin−Vout)×Iout` dan `TJ=TA+RθJA×PD` per paket (TA=25 °C bila tidak disebut), pemeriksaan dropout.
-- Halaman parameter (filter, urut), perbandingan (data hilang tampil “Tidak tersedia dalam dokumen”), dokumen (cari, lihat, unggah PDF/CSV/TXT; “Berhasil” hanya setelah terindeks).
-- Rate limit, batas 20 MB, cek tipe dan magic bytes, escape HTML di semua keluaran, CSP.
-- `tests/run_testset.py`: 10/10 **status** sesuai harapan. Ini hanya cek status; kebenaran isi jawaban tetap harus dinilai terhadap kunci jawaban.
+Buka `http://127.0.0.1:5000`. Jika aktivasi PowerShell diblokir, gunakan interpreter langsung:
 
-## Belum / perlu konfigurasi
-- **Model bahasa**: kodenya ada tetapi belum diuji (tidak ada kunci/jaringan saat pembuatan). Tanpa kunci, penjelasan berupa kutipan langsung (bahasa Inggris) dari dokumen.
-- **Semua 83 baris `parameter.csv` berstatus `diverifikasi=TIDAK`**; UI menampilkannya. Pencocokan dengan PDF tetap tugas Anda.
-- Pemahaman pertanyaan berbasis aturan (regex), bukan LLM; kalimat bebas yang kompleks bisa berujung permintaan klarifikasi.
-- Belum ada: database server-side (pengguna, riwayat), autentikasi, OCR PDF pindai, DOCX, validator angka berbasis skema penuh. Dokumen unggahan hanya dipakai untuk kutipan, tidak masuk tabel parameter.
-- Nilai 54 °C/W (catatan kaki LM340 hal. 4) hanya muncul sebagai catatan; belum ada di `parameter.csv`.
-- Jangan mengunggah PDF TI ke repositori publik (`.gitignore` sudah mengecualikannya).
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe backend\app.py
+```
+
+## Konfigurasi rahasia
+
+Salin `.env.example` menjadi `.env` secara lokal, lalu isi API key milik sendiri jika model bahasa digunakan. **Jangan pernah commit `.env`, API key, token, password, private key, cookie, atau kredensial lain.** File `.env.example` hanya boleh berisi placeholder. Lihat [docs/SECURITY.md](docs/SECURITY.md).
+
+## Pengujian
+
+Jalankan test yang tersedia pada checkout lokal:
+
+```powershell
+python tests\run_testset.py
+python -m pytest tests
+```
+
+Nama suite dan hasil pengujian yang pernah dilaporkan dirangkum di [docs/TESTING.md](docs/TESTING.md). Jalankan ulang pada commit yang akan dinilai; hasil historis bukan bukti bahwa commit terbaru telah lulus.
+
+## Datasheet
+
+Metadata dokumen rujukan disimpan di `data/docs_meta.json`. PDF datasheet dikecualikan oleh aturan `.gitignore`; dapatkan dokumen dari sumber resmi produsen dan patuhi ketentuan distribusinya. Jangan mengunggah ulang PDF ke repository publik tanpa memastikan hak distribusinya.
+
+## Dokumentasi tambahan
+
+- [Progress dan riwayat fase](PROGRESS.md)
+- [Arsitektur sistem](docs/ARCHITECTURE.md)
+- [Strategi dan hasil pengujian](docs/TESTING.md)
+- [Roadmap](docs/ROADMAP.md)
+- [Changelog](docs/CHANGELOG.md)
+- [Keamanan dan privasi](docs/SECURITY.md)
